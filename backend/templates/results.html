@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block content %}
+<div class="summary-cards" id="summaryCards"></div>
+
+<div class="card">
+    <div class="results-toolbar">
+        <div class="threshold-control">
+            <span>Auto-approve threshold</span>
+            <input type="range" id="thresholdSlider" min="0" max="100" value="90">
+            <strong id="thresholdValue">90%</strong>
+        </div>
+        <div class="search-control">
+            <input type="text" id="searchInput" placeholder="Search vendor, DO number, filename…">
+        </div>
+        <a class="btn btn-secondary" id="exportBtn" href="/api/export.csv">⬇ Export CSV</a>
+        <a class="btn btn-primary" href="/">+ New Batch</a>
+    </div>
+
+    <div id="tableWrap"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/results.js"></script>
+{% endblock %}

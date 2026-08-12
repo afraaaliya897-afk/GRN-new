@@ -1,0 +1,22 @@
+[
+  {"key": "vendor_name", "label": "Vendor Name", "scope": "header", "default_enabled": true},
+  {"key": "do_number", "label": "DO / Delivery Note No.", "scope": "header", "default_enabled": true},
+  {"key": "do_date", "label": "Date", "scope": "header", "default_enabled": true},
+  {"key": "lpo_number", "label": "LPO / PO No.", "scope": "header", "default_enabled": true},
+  {"key": "reference_number", "label": "Reference / Invoice No.", "scope": "header", "default_enabled": false},
+  {"key": "delivery_location", "label": "Delivery Location", "scope": "header", "default_enabled": false},
+  {"key": "delivered_to", "label": "Delivered To (Attn)", "scope": "header", "default_enabled": true},
+  {"key": "buyer_name", "label": "Buyer / Bill To Name", "scope": "header", "default_enabled": true},
+  {"key": "buyer_address", "label": "Buyer Address", "scope": "header", "default_enabled": false},
+  {"key": "buyer_phone", "label": "Buyer Phone", "scope": "header", "default_enabled": false},
+  {"key": "buyer_email", "label": "Buyer Email", "scope": "header", "default_enabled": false},
+  {"key": "buyer_trn", "label": "Buyer TRN", "scope": "header", "default_enabled": false},
+  {"key": "sales_person", "label": "Sales Person", "scope": "header", "default_enabled": false},
+  {"key": "receiver_signature_present", "label": "Receiver Signed?", "scope": "header", "default_enabled": true},
+  {"key": "receiver_signature_date", "label": "Signature Date", "scope": "header", "default_enabled": false},
+  {"key": "item_description", "label": "Item Description", "scope": "line_item", "default_enabled": true},
+  {"key": "quantity", "label": "Quantity", "scope": "line_item", "default_enabled": true},
+  {"key": "units", "label": "Units", "scope": "line_item", "default_enabled": false},
+  {"key": "serial_number", "label": "Serial Number", "scope": "line_item", "default_enabled": true},
+  {"key": "remarks", "label": "Remarks", "scope": "line_item", "default_enabled": false}
+]

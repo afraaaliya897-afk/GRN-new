@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Review{% endblock %}
+{% block content %}
+<div class="review-header-bar">
+    <div>
+        <a href="/results" class="btn btn-secondary btn-icon" title="Back to results">←</a>
+        <strong id="reviewFilename" style="margin-left:8px;"></strong>
+        <span id="reviewSubtitle" class="subtitle" style="display:inline; margin:0 0 0 10px;"></span>
+    </div>
+    <div class="review-nav">
+        <button class="btn btn-secondary btn-icon" id="prevBtn" title="Previous">‹</button>
+        <span id="navPosition">–</span>
+        <button class="btn btn-secondary btn-icon" id="nextBtn" title="Next">›</button>
+    </div>
+</div>
+
+<div class="review-shell">
+    <div class="review-preview">
+        <div class="review-preview-toolbar">
+            <button class="btn btn-secondary btn-icon" id="zoomOutBtn" title="Zoom out">−</button>
+            <button class="btn btn-secondary btn-icon" id="zoomInBtn" title="Zoom in">+</button>
+            <button class="btn btn-secondary btn-icon" id="rotateBtn" title="Rotate">⟳</button>
+        </div>
+        <div class="review-preview-canvas">
+            <img id="previewImage" alt="Document preview">
+        </div>
+    </div>
+
+    <div class="review-form">
+        <div id="reviewErrorBanner" style="display:none;" class="card" style="border-color:var(--red-border); background:var(--red-bg); margin-bottom:14px; padding:16px;"></div>
+        <div class="review-form-scroll" id="reviewFormBody"></div>
+        <div class="actions-row" style="margin-top:16px;">
+            <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+            <button class="btn btn-secondary" id="saveBtn">Save</button>
+            <button class="btn btn-primary" id="saveNextBtn">Save &amp; Next →</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/review.js"></script>
+{% endblock %}

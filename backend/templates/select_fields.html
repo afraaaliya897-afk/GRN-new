@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Select Fields{% endblock %}
+{% block content %}
+<div class="card">
+    <h1>What should we extract?</h1>
+    <p class="subtitle">Choose the fields to pull from each document, the vision model to use, and where the auto-approve line sits.</p>
+
+    <label class="section-label">Document fields</label>
+    <div class="field-grid" id="headerFieldGrid"></div>
+
+    <label class="section-label">Line item fields <span style="font-weight:400; color:var(--text-muted);">(per row in the items table)</span></label>
+    <div class="field-grid" id="lineItemFieldGrid"></div>
+
+    <label class="section-label">Extraction model</label>
+    <div class="model-toggle">
+        <label class="model-option">
+            <input type="radio" name="model" value="gpt-4o" checked>
+            GPT-4o Vision
+            <span class="model-sub">OpenAI</span>
+        </label>
+        <label class="model-option">
+            <input type="radio" name="model" value="claude">
+            Claude Vision
+            <span class="model-sub">Anthropic</span>
+        </label>
+    </div>
+
+    <div class="threshold-row">
+        <label class="section-label">
+            Auto-approve threshold: <span class="threshold-value" id="thresholdValue">90%</span>
+        </label>
+        <input type="range" id="thresholdSlider" min="0" max="100" value="90">
+        <div class="threshold-labels">
+            <span>0% — everything reviewed</span>
+            <span>100% — nothing auto-approved</span>
+        </div>
+    </div>
+
+    <div class="helper-text" id="errorText" style="display:none; color: var(--red-text);"></div>
+
+    <div class="actions-row">
+        <a href="/" class="btn btn-secondary">← Back</a>
+        <button class="btn btn-primary" id="extractBtn">Extract Fields →</button>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/select_fields.js"></script>
+{% endblock %}

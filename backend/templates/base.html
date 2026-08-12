@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}GRN Processing{% endblock %} · Tanseeq</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/styles.css">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <div class="app-shell">
+        <header class="app-header">
+            <div class="brand">
+                <span class="brand-mark">GRN</span>
+                <span class="brand-name">Intelligent Document Processing</span>
+            </div>
+            <ol class="step-indicator">
+                <li class="{{ 'active' if active_step == 1 else ('done' if active_step > 1 else '') }}">
+                    <a href="/"><span class="step-num">1</span> Upload</a>
+                </li>
+                <li class="{{ 'active' if active_step == 2 else ('done' if active_step > 2 else '') }}">
+                    <span class="step-num">2</span> Select Fields
+                </li>
+                <li class="{{ 'active' if active_step == 3 else ('done' if active_step > 3 else '') }}">
+                    <span class="step-num">3</span> Processing &amp; Confidence
+                </li>
+                <li class="{{ 'active' if active_step == 4 else '' }}">
+                    <a href="/results"><span class="step-num">4</span> Results</a>
+                </li>
+            </ol>
+        </header>
+        <main class="app-main">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

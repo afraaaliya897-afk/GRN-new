@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="summary-cards" id="summaryCards"></div>
+<div class="card" style="padding:20px 20px 24px;">
+    <div class="review-header-bar" style="margin-bottom:16px;">
+        <h2 id="folderTitle">Inbox</h2>
+    </div>
+    <div id="docGrid" class="doc-grid"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}

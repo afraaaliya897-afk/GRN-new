@@ -1,0 +1,17 @@
+services:
+  grn-app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      # Named volumes so uploads and the SQLite DB survive `docker compose down`/rebuilds —
+      # spec section 8 requires results to survive restarts.
+      - grn_storage:/app/storage
+      - grn_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  grn_storage:
+  grn_data:

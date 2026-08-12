@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Upload{% endblock %}
+{% block content %}
+<div class="card">
+    <h1>Upload GRN documents</h1>
+    <p class="subtitle">Drag and drop scanned delivery notes, or click to browse. PDF, JPG, PNG · up to 50MB each · 2-10 files per batch.</p>
+
+    <div id="dropzone" class="dropzone">
+        <div class="dropzone-icon">📄</div>
+        <div class="dropzone-title">Drop files here or click to browse</div>
+        <div class="dropzone-hint">Accepted: .pdf .jpg .jpeg .png</div>
+        <input type="file" id="fileInput" multiple accept=".pdf,.jpg,.jpeg,.png" style="display:none">
+    </div>
+
+    <ul class="file-list" id="fileList"></ul>
+    <div class="helper-text" id="errorText" style="display:none; color: var(--red-text);"></div>
+
+    <div class="actions-row">
+        <button class="btn btn-primary" id="continueBtn" disabled>Upload &amp; Continue →</button>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/upload.js"></script>
+{% endblock %}
