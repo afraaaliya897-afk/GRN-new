@@ -1,105 +1,97 @@
 (function () {
-    const POLL_MS = 2500;
-    const SLOW_THRESHOLD_SECONDS = 20;
+    const dashCards = document.getElementById('dashCards');
+    const distributionBody = document.getElementById('distributionBody');
 
-    const summaryCards = document.getElementById('summaryCards');
-    const folderTitle = document.getElementById('folderTitle');
-    const docGrid = document.getElementById('docGrid');
+    const TIERS = [
+        { key: 'auto_approved', label: 'Auto-Approved', tone: 'green' },
+        { key: 'needs_review', label: 'Needs Review', tone: 'yellow' },
+        { key: 'manual_entry', label: 'Manual Entry', tone: 'red' },
+    ];
 
-    const FOLDER_LABELS = {
-        inbox: 'Inbox', needs_review: 'Needs Review', manual_entry: 'Manual Entry',
-        auto_approved: 'Auto-Approved', error: 'Error',
-    };
-    const STATUS_LABELS = {
-        uploaded: 'Queued', queued: 'Queued', processing: 'Processing',
-        retrying: 'Retrying', complete: 'Complete', failed: 'Failed',
-    };
-
-    let currentDocs = [];
-    let searchQuery = '';
-
-    function currentFolder() {
-        return new URLSearchParams(window.location.search).get('folder') || 'inbox';
-    }
-
-    function fmtConfidence(score) {
-        return score === null || score === undefined ? '—' : `${Math.round(score * 100)}%`;
-    }
-
-    async function loadSummary() {
-        const threshold = window.GRN.getThreshold();
-        const counts = await fetch(`/api/queue-counts?threshold=${threshold}`).then((r) => r.json());
-        summaryCards.innerHTML = `
-            <div class="stat-card green"><div class="stat-value">${counts.auto_approved}</div><div class="stat-label">Auto-Approved</div></div>
-            <div class="stat-card yellow"><div class="stat-value">${counts.needs_review}</div><div class="stat-label">Needs Review</div></div>
-            <div class="stat-card red"><div class="stat-value">${counts.manual_entry}</div><div class="stat-label">Manual Entry</div></div>
-            <div class="stat-card indigo"><div class="stat-value">${counts.inbox}</div><div class="stat-label">Processing</div></div>
-        `;
-    }
-
-    function matchesSearch(doc) {
-        if (!searchQuery) return true;
-        const haystack = [doc.filename, doc.vendor_guess, doc.header && doc.header.do_number].filter(Boolean).join(' ').toLowerCase();
-        return haystack.includes(searchQuery);
-    }
-
-    function renderGrid() {
-        const folder = currentFolder();
-        const docs = currentDocs.filter(matchesSearch);
-        folderTitle.textContent = `${FOLDER_LABELS[folder] || folder} (${docs.length})`;
-
-        if (docs.length === 0) {
-            docGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
-                ${folder === 'inbox' ? 'Nothing in the queue. Click "+ Upload Documents" to get started.' : 'No documents in this folder yet.'}
+    function renderCards(summary) {
+        const tierCards = TIERS.map(
+            (t) => `
+            <a href="/results?tier=${t.key}" class="stat-card ${t.tone} linkable">
+                <div class="stat-value">${summary[t.key]}</div>
+                <div class="stat-label">${t.label}</div>
+            </a>`
+        ).join('');
+        const totalCard = `
+            <div class="stat-card dark">
+                <div class="stat-value">${summary.total}</div>
+                <div class="stat-label">Total Documents</div>
             </div>`;
+        dashCards.innerHTML = tierCards + totalCard;
+    }
+
+    const TONE_COLOR = { green: '#10B981', yellow: '#F59E0B', red: '#F43F5E' };
+    const DONUT_R = 15.9155;
+    const DONUT_C = 2 * Math.PI * DONUT_R;
+    const GAP_DEG = 3; // small angular gap between segments, like the old bar's 2px gaps
+
+    function polarToCartesian(cx, cy, r, angleDeg) {
+        const rad = ((angleDeg - 90) * Math.PI) / 180;
+        return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function describeArc(cx, cy, r, startAngle, endAngle) {
+        const start = polarToCartesian(cx, cy, r, endAngle);
+        const end = polarToCartesian(cx, cy, r, startAngle);
+        const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
+        return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x} ${end.y}`;
+    }
+
+    function renderDistribution(summary) {
+        if (summary.total === 0) {
+            distributionBody.innerHTML = `<div class="empty-state">No processed documents yet.</div>`;
             return;
         }
+        const segments = TIERS.map((t) => ({ ...t, value: summary[t.key], pct: (summary[t.key] / summary.total) * 100 })).filter(
+            (s) => s.value > 0
+        );
+        const multiSegment = segments.length > 1;
 
-        docGrid.innerHTML = docs
-            .map((doc) => {
-                const inProgress = ['uploaded', 'queued', 'processing', 'retrying'].includes(doc.status);
-                const isSlow = inProgress && doc.elapsed_seconds > SLOW_THRESHOLD_SECONDS;
-                const vendor = (doc.header && doc.header.vendor_name) || doc.vendor_guess || '—';
-                let footerRight;
-                if (doc.status === 'failed') {
-                    footerRight = `<span class="badge manual_entry">Failed</span>`;
-                } else if (inProgress) {
-                    footerRight = `<span class="badge inbox"><span class="spinner"></span>&nbsp;${STATUS_LABELS[doc.status]}</span>`;
-                } else {
-                    footerRight = `<span class="badge ${doc.tier}">${fmtConfidence(doc.confidence_score)}</span>`;
-                }
-                return `
-                <div class="doc-card" data-id="${doc.id}">
-                    <div class="doc-thumb"><img loading="lazy" src="/api/documents/${doc.id}/preview.png" onerror="this.parentElement.textContent='📄'"></div>
-                    <div class="doc-filename">${doc.filename}</div>
-                    <div class="doc-vendor">${vendor}</div>
-                    <div class="doc-footer">
-                        <span class="doc-elapsed ${isSlow ? 'slow' : ''}">${inProgress ? (isSlow ? 'Taking longer than usual' : `${(doc.elapsed_seconds || 0).toFixed(0)}s`) : ''}</span>
-                        ${footerRight}
-                    </div>
-                </div>`;
+        let cumulativeDeg = 0;
+        const arcsHtml = segments
+            .map((s) => {
+                const sweepDeg = (s.value / summary.total) * 360;
+                const gap = multiSegment ? GAP_DEG : 0;
+                const startAngle = cumulativeDeg + gap / 2;
+                const endAngle = cumulativeDeg + sweepDeg - gap / 2;
+                cumulativeDeg += sweepDeg;
+                const path = describeArc(18, 18, DONUT_R, Math.max(startAngle, 0), Math.max(endAngle, startAngle));
+                return `<path class="donut-segment" d="${path}" stroke="${TONE_COLOR[s.tone]}" fill="none">
+                    <title>${s.label}: ${s.value} (${Math.round(s.pct)}%)</title>
+                </path>`;
             })
             .join('');
 
-        docGrid.querySelectorAll('.doc-card').forEach((card) => {
-            card.addEventListener('click', () => {
-                window.location.href = `/review/${card.dataset.id}?folder=${encodeURIComponent(folder)}`;
-            });
-        });
+        const donutHtml = `
+            <svg viewBox="0 0 36 36" class="donut-chart" role="img" aria-label="Document distribution by review tier">
+                ${arcsHtml}
+                <text x="18" y="17.5" text-anchor="middle" class="donut-center-value">${summary.total}</text>
+                <text x="18" y="23" text-anchor="middle" class="donut-center-label">Total</text>
+            </svg>`;
+
+        const legendHtml = segments
+            .map(
+                (s) => `
+            <div class="dist-legend-item">
+                <span class="dist-swatch ${s.tone}"></span>
+                ${s.label} <span class="dist-legend-value">${s.value} (${Math.round(s.pct)}%)</span>
+            </div>`
+            )
+            .join('');
+
+        distributionBody.innerHTML = `<div class="donut-row">${donutHtml}<div class="dist-legend">${legendHtml}</div></div>`;
     }
 
-    async function loadGrid() {
-        const folder = currentFolder();
-        const threshold = window.GRN.getThreshold();
-        currentDocs = await fetch(`/api/documents?folder=${folder}&threshold=${threshold}`).then((r) => r.json());
-        renderGrid();
+    async function load() {
+        const res = await fetch('/api/results');
+        const data = await res.json();
+        renderCards(data.summary);
+        renderDistribution(data.summary);
     }
 
-    document.addEventListener('grn:threshold-changed', () => { loadSummary(); loadGrid(); });
-    document.addEventListener('grn:upload-complete', () => { loadSummary(); loadGrid(); });
-    document.addEventListener('grn:search-changed', (e) => { searchQuery = e.detail.query; renderGrid(); });
-
-    loadSummary();
-    loadGrid();
-    setInterval(() => { loadSummary(); loadGrid(); }, POLL_MS);
+    load();
 })();

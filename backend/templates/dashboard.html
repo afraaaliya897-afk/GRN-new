@@ -1,12 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<div class="summary-cards" id="summaryCards"></div>
-<div class="card" style="padding:20px 20px 24px;">
-    <div class="review-header-bar" style="margin-bottom:16px;">
-        <h2 id="folderTitle">Inbox</h2>
+<div class="page-heading-row">
+    <div>
+        <h1>Dashboard</h1>
+        <p class="subtitle" style="margin:4px 0 0;">Status at a glance across all processed GRNs.</p>
     </div>
-    <div id="docGrid" class="doc-grid"></div>
+</div>
+
+<div class="summary-cards" id="dashCards"></div>
+
+<div class="card">
+    <h2>Document Distribution</h2>
+    <div id="distributionBody"></div>
 </div>
 {% endblock %}
 {% block scripts %}

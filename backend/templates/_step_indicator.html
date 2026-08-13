@@ -1,0 +1,14 @@
+<ol class="step-indicator">
+    <li class="{{ 'active' if active_step == 1 else ('done' if active_step > 1 else '') }}">
+        <a href="/upload"><span class="step-num">1</span> Upload</a>
+    </li>
+    <li class="{{ 'active' if active_step == 2 else ('done' if active_step > 2 else '') }}">
+        <span class="step-num">2</span> Select Fields
+    </li>
+    <li class="{{ 'active' if active_step == 3 else ('done' if active_step > 3 else '') }}">
+        <span class="step-num">3</span> Processing &amp; Confidence
+    </li>
+    <li class="{{ 'active' if active_step == 4 else '' }}">
+        <a href="/results"><span class="step-num">4</span> Results</a>
+    </li>
+</ol>

@@ -27,4 +27,5 @@ async def get_ui_settings() -> dict:
         "default_auto_approve_threshold": settings.default_auto_approve_threshold,
         "review_band_width": settings.review_band_width,
         "max_upload_mb": settings.max_upload_mb,
+        "idp_available": bool(settings.azure_document_intelligence_endpoint and settings.azure_document_intelligence_key),
     }

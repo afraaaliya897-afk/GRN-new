@@ -1,7 +1,10 @@
+import logging
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+logger = logging.getLogger("grn.database")
 
 from backend.config import get_settings
 
@@ -30,7 +33,31 @@ class Base(DeclarativeBase):
 def init_db() -> None:
     from backend import models  # noqa: F401 — ensure models are registered before create_all
 
+    # create_all only creates TABLES THAT DON'T EXIST YET — it never alters an existing
+    # table's columns. There's no Alembic here (over-engineering for this scale per the
+    # original spec), so new columns added to an already-created table (e.g. Document's
+    # matching_status/matching_result) need this small additive migration instead, or they'd
+    # 500 with "no such column" against a database that already has real data in it.
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not inspector.has_table(table.name):
+                continue  # freshly created by create_all above — already has every column
+            existing_columns = {col["name"] for col in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in existing_columns:
+                    continue
+                ddl_type = column.type.compile(dialect=engine.dialect)
+                default_clause = ""
+                if column.default is not None and column.default.is_scalar:
+                    default_clause = f" DEFAULT {column.default.arg!r}"
+                logger.info("Migrating: adding %s.%s (%s)", table.name, column.name, ddl_type)
+                conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {ddl_type}{default_clause}"))
 
 
 def get_db_session() -> Session:

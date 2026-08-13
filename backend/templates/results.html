@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Results{% endblock %}
 {% block content %}
+<div class="page-heading-row">
+    <h1 id="resultsHeading">Results</h1>
+</div>
 <div class="summary-cards" id="summaryCards"></div>
 
 <div class="card">
@@ -14,7 +17,7 @@
             <input type="text" id="searchInput" placeholder="Search vendor, DO number, filename…">
         </div>
         <a class="btn btn-secondary" id="exportBtn" href="/api/export.csv">⬇ Export CSV</a>
-        <a class="btn btn-primary" href="/">+ New Batch</a>
+        <a class="btn btn-primary" href="/upload">+ New Batch</a>
     </div>
 
     <div id="tableWrap"></div>

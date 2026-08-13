@@ -13,7 +13,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from backend.config import get_settings
 from backend.database import init_db
-from backend.routers import accuracy, fields, jobs, results, upload
+from backend.routers import accuracy, fields, jobs, purchase_orders, results, upload
 from backend.services.cleanup import run_cleanup_loop
 from backend.services.queue_manager import init_queue_manager, shutdown_queue_manager
 from backend.services.rate_limit import limiter
@@ -48,17 +48,49 @@ app.include_router(jobs.router)
 app.include_router(results.router)
 app.include_router(accuracy.router)
 app.include_router(fields.router)
+app.include_router(purchase_orders.router)
 
 
 @app.get("/", response_class=HTMLResponse)
 async def page_dashboard(request: Request):
-    return templates.TemplateResponse(request, "dashboard.html", {})
+    return templates.TemplateResponse(request, "dashboard.html", {"active_nav": "dashboard"})
+
+
+@app.get("/upload", response_class=HTMLResponse)
+async def page_upload(request: Request):
+    return templates.TemplateResponse(request, "upload.html", {"active_step": 1, "active_nav": "upload"})
+
+
+@app.get("/select-fields", response_class=HTMLResponse)
+async def page_select_fields(request: Request):
+    return templates.TemplateResponse(request, "select_fields.html", {"active_step": 2, "active_nav": "upload"})
+
+
+@app.get("/processing", response_class=HTMLResponse)
+async def page_processing(request: Request):
+    return templates.TemplateResponse(request, "processing.html", {"active_step": 3, "active_nav": "upload"})
+
+
+@app.get("/results", response_class=HTMLResponse)
+async def page_results(request: Request):
+    tier = request.query_params.get("tier")
+    active_nav = f"results_{tier}" if tier else "results"
+    return templates.TemplateResponse(request, "results.html", {"active_step": 4, "active_nav": active_nav})
 
 
 @app.get("/review/{document_id}", response_class=HTMLResponse)
 async def page_review(request: Request, document_id: str):
-    folder = request.query_params.get("folder", "inbox")
-    return templates.TemplateResponse(request, "review.html", {"folder": folder})
+    return templates.TemplateResponse(request, "review.html", {"active_step": 4, "active_nav": "results"})
+
+
+@app.get("/purchase-orders", response_class=HTMLResponse)
+async def page_purchase_orders(request: Request):
+    return templates.TemplateResponse(request, "purchase_orders.html", {"active_nav": "purchase_orders"})
+
+
+@app.get("/purchase-orders/{po_id}", response_class=HTMLResponse)
+async def page_purchase_order_detail(request: Request, po_id: str):
+    return templates.TemplateResponse(request, "purchase_order_detail.html", {"active_nav": "purchase_orders"})
 
 
 @app.get("/health")

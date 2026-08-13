@@ -6,6 +6,7 @@ splitting this further would just scatter state transitions across files for no 
 this scale.
 """
 import asyncio
+import io
 import logging
 from datetime import datetime
 
@@ -17,6 +18,7 @@ from backend.config import Settings, get_settings
 from backend.database import SessionLocal
 from backend.models import ApiUsageLog, Document
 from backend.services import confidence as confidence_service
+from backend.services import idp as idp_service
 from backend.services import preprocessing
 from backend.services.extractors import get_extractor
 from backend.services.field_definitions import split_by_scope
@@ -49,12 +51,17 @@ async def process_document(document_id: str) -> None:
             header_fields, line_item_fields = split_by_scope(doc.requested_fields)
 
             extraction = await _extract_with_retry(db, doc, extractor, pre.image, header_fields, line_item_fields)
+            idp_text, idp_status = await _run_idp_cross_check(doc, pre.image, settings)
 
             conf = confidence_service.score_extraction(
-                extraction, header_fields, line_item_fields, pre.quality_score
+                extraction, header_fields, line_item_fields, pre.quality_score, idp_text=idp_text, idp_status=idp_status
             )
 
-            doc.extracted_fields = {"header": extraction.header, "line_items": extraction.line_items}
+            doc.extracted_fields = {
+                "header": extraction.header,
+                "line_items": extraction.line_items,
+                "header_uncertain_fields": extraction.header_uncertain_fields,
+            }
             doc.raw_text_transcription = extraction.raw_text
             doc.image_quality_score = pre.quality_score
             doc.confidence_score = conf.score
@@ -89,6 +96,26 @@ async def process_document(document_id: str) -> None:
             db.commit()
     finally:
         db.close()
+
+
+async def _run_idp_cross_check(doc: Document, image, settings: Settings) -> tuple[str | None, str]:
+    """Best-effort, opt-in only — see services/idp.py. A failure here must never fail the whole
+    extraction; it just means this document's confidence score falls back to the no-IDP formula.
+    """
+    if not doc.idp_used:
+        return None, "skipped"
+    if not (settings.azure_document_intelligence_endpoint and settings.azure_document_intelligence_key):
+        return None, "skipped: no Azure Document Intelligence credentials configured"
+    try:
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        text = await idp_service.read_text(
+            buf.getvalue(), settings.azure_document_intelligence_endpoint, settings.azure_document_intelligence_key
+        )
+        return text, "ok"
+    except Exception as exc:  # noqa: BLE001 — a supplementary signal failing must not fail extraction
+        logger.warning("IDP cross-check failed for document %s: %s", doc.id, exc)
+        return None, f"failed: {exc}"
 
 
 async def _extract_with_retry(db: Session, doc: Document, extractor, image, header_fields: list[str], line_item_fields: list[str]):

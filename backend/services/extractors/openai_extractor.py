@@ -60,6 +60,7 @@ class OpenAIVisionExtractor(ExtractorInterface):
         return ExtractionResult(
             header=args.get("header", {}) or {},
             line_items=args.get("line_items", []) or [],
+            header_uncertain_fields=args.get("header_uncertain_fields", []) or [],
             raw_text=args.get("raw_text_transcription", "") or "",
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,

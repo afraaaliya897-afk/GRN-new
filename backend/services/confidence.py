@@ -15,6 +15,7 @@ misread digit) — this heuristic cannot catch that. Use the accuracy validation
 (accuracy_log.jsonl) to measure real, ground-truth accuracy over time instead of trusting
 this score as ground truth.
 """
+import difflib
 from dataclasses import dataclass
 
 from backend.services.extractors.base import ExtractionResult
@@ -42,6 +43,14 @@ HEDGE_WORDS = [
 COVERAGE_WEIGHT = 0.5
 TEXT_COMPLETENESS_WEIGHT = 0.2
 IMAGE_QUALITY_WEIGHT = 0.3
+
+# Rebalanced weights used ONLY when an IDP cross-check (services/idp.py) ran successfully for
+# this document — coverage stays dominant, the other three split the remainder to make room
+# for idp_agreement. Opt-in per batch, so most documents use the three-weight formula above.
+IDP_COVERAGE_WEIGHT = 0.4
+IDP_TEXT_COMPLETENESS_WEIGHT = 0.15
+IDP_IMAGE_QUALITY_WEIGHT = 0.25
+IDP_AGREEMENT_WEIGHT = 0.2
 
 # A transcription at or above this length is treated as "fully complete" for scoring purposes.
 # Below it, completeness scales down linearly. This is a rough proxy, not a real length target
@@ -87,7 +96,15 @@ def score_extraction(
     requested_header_fields: list[str],
     requested_line_item_fields: list[str],
     image_quality_score: float,
+    idp_text: str | None = None,
+    idp_status: str = "skipped",
 ) -> ConfidenceResult:
+    """`idp_text` is the independent OCR read from services/idp.py, if the reviewer opted into
+    the IDP cross-check for this batch and it succeeded — see that module's docstring for why
+    this is a corroboration signal, not a second extraction path. `idp_status` records why it's
+    missing when it is ("skipped" = not requested, "failed: ..." = requested but errored), so
+    the breakdown is honest about what actually ran rather than silently omitting the field.
+    """
     header_cov = _header_coverage(extraction.header, requested_header_fields)
     line_item_cov = _line_item_coverage(extraction.line_items, requested_line_item_fields)
 
@@ -98,23 +115,56 @@ def score_extraction(
 
     text_completeness = min(len(extraction.raw_text.strip()) / FULL_TRANSCRIPTION_CHAR_TARGET, 1.0)
 
-    score = (
-        COVERAGE_WEIGHT * coverage
-        + TEXT_COMPLETENESS_WEIGHT * text_completeness
-        + IMAGE_QUALITY_WEIGHT * image_quality_score
-    )
+    idp_agreement = None
+    if idp_text and idp_text.strip():
+        idp_agreement = difflib.SequenceMatcher(
+            None, extraction.raw_text.strip().lower(), idp_text.strip().lower()
+        ).ratio()
+
+    if idp_agreement is not None:
+        score = (
+            IDP_COVERAGE_WEIGHT * coverage
+            + IDP_TEXT_COMPLETENESS_WEIGHT * text_completeness
+            + IDP_IMAGE_QUALITY_WEIGHT * image_quality_score
+            + IDP_AGREEMENT_WEIGHT * idp_agreement
+        )
+        weights_used = {
+            "coverage": IDP_COVERAGE_WEIGHT,
+            "text_completeness": IDP_TEXT_COMPLETENESS_WEIGHT,
+            "image_quality": IDP_IMAGE_QUALITY_WEIGHT,
+            "idp_agreement": IDP_AGREEMENT_WEIGHT,
+        }
+    else:
+        score = (
+            COVERAGE_WEIGHT * coverage
+            + TEXT_COMPLETENESS_WEIGHT * text_completeness
+            + IMAGE_QUALITY_WEIGHT * image_quality_score
+        )
+        weights_used = {
+            "coverage": COVERAGE_WEIGHT,
+            "text_completeness": TEXT_COMPLETENESS_WEIGHT,
+            "image_quality": IMAGE_QUALITY_WEIGHT,
+        }
     score = round(min(max(score, 0.0), 1.0), 4)
 
-    # Serial number hedge override — spec section 4: never silently trust a hedged handwritten
-    # serial number just because the overall numeric score happens to be high. Checked against
-    # every line item: either the model wrote hedge language directly INTO serial_number (as it
-    # does when it truly can't read it), or it used the dedicated serial_number_note slot.
-    serial_hedge_detected = False
-    if "serial_number" in requested_line_item_fields:
+    # Hedge override — spec section 4's serial-number rule generalized to every field (the
+    # column/param are still named "serial" for historical reasons, but this fires for ANY
+    # flagged handwritten field): never silently trust a hedged handwritten value just because
+    # the overall numeric score happens to be high. Checked two ways per field/row: either the
+    # model wrote hedge language directly INTO the field's own value, or it used the dedicated
+    # uncertain_fields / header_uncertain_fields slot (extractors/base.py).
+    serial_hedge_detected = bool(extraction.header_uncertain_fields)
+    if not serial_hedge_detected:
+        for f in requested_header_fields:
+            if _has_hedge_language(str(extraction.header.get(f) or "")):
+                serial_hedge_detected = True
+                break
+    if not serial_hedge_detected:
         for item in extraction.line_items:
-            serial_value = str(item.get("serial_number") or "")
-            serial_note = str(item.get("serial_number_note") or "")
-            if _has_hedge_language(serial_value) or _has_hedge_language(serial_note):
+            if item.get("uncertain_fields"):
+                serial_hedge_detected = True
+                break
+            if any(_has_hedge_language(str(item.get(f) or "")) for f in requested_line_item_fields):
                 serial_hedge_detected = True
                 break
 
@@ -124,11 +174,9 @@ def score_extraction(
         "line_item_coverage": round(line_item_cov, 4) if line_item_cov is not None else None,
         "text_completeness": round(text_completeness, 4),
         "image_quality": round(image_quality_score, 4),
-        "weights": {
-            "coverage": COVERAGE_WEIGHT,
-            "text_completeness": TEXT_COMPLETENESS_WEIGHT,
-            "image_quality": IMAGE_QUALITY_WEIGHT,
-        },
+        "idp_agreement": round(idp_agreement, 4) if idp_agreement is not None else None,
+        "idp_status": idp_status,
+        "weights": weights_used,
         "note": "Heuristic score — not a calibrated probability. See module docstring.",
     }
 

@@ -31,6 +31,7 @@ class ExtractRequest(BaseModel):
     fields: list[str]
     model: ModelChoice = "gpt-4o"
     threshold: int = 90
+    idp: bool = False
 
 
 class ExtractResponse(BaseModel):
@@ -83,34 +84,6 @@ class ResultsResponse(BaseModel):
     documents: list[ResultOut]
 
 
-class DashboardDocumentOut(BaseModel):
-    """Superset used by the sidebar-folder document grid — covers both in-progress (Inbox)
-    and completed/failed documents so the whole dashboard can be driven by one endpoint."""
-
-    id: str
-    filename: str
-    model_used: str
-    status: str
-    vendor_guess: str | None = None
-    header: dict[str, Any]
-    line_items: list[dict[str, Any]]
-    confidence_score: float | None = None
-    tier: str | None = None
-    serial_hedge_detected: bool = False
-    error_message: str | None = None
-    created_at: datetime
-    started_at: datetime | None = None
-    elapsed_seconds: float | None = None
-
-
-class QueueCounts(BaseModel):
-    inbox: int
-    auto_approved: int
-    needs_review: int
-    manual_entry: int
-    error: int
-
-
 class DocumentDetailOut(BaseModel):
     id: str
     filename: str
@@ -125,6 +98,10 @@ class DocumentDetailOut(BaseModel):
     serial_hedge_detected: bool
     tier: str | None
     error_message: str | None
+    linked_po_number: str | None = None  # the doc's lpo_number header field, if any
+    matching_status: str = "not_started"
+    matching_result: list[dict[str, Any]] | None = None
+    idp_used: bool = False
 
 
 class CorrectionRequest(BaseModel):
@@ -142,3 +119,30 @@ class AccuracyFieldResult(BaseModel):
 class AccuracyLogRequest(BaseModel):
     document_id: str
     results: list[AccuracyFieldResult]
+
+
+class PurchaseOrderCreate(BaseModel):
+    po_number: str
+    vendor: str
+    date: str | None = None
+
+
+class PurchaseOrderUpdate(BaseModel):
+    vendor: str | None = None
+    date: str | None = None
+    status: str | None = None
+    line_items: list[dict[str, Any]] | None = None
+
+
+class PurchaseOrderOut(BaseModel):
+    id: str
+    po_number: str
+    vendor: str
+    date: str | None
+    status: str
+    line_items: list[dict[str, Any]]
+    created_at: datetime
+
+
+class ConfirmMatchRequest(BaseModel):
+    po_item_id: str

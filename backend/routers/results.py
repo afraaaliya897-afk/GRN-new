@@ -1,7 +1,6 @@
 import csv
 import io
 import os
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -10,17 +9,10 @@ from sqlalchemy.orm import Session
 
 from backend.config import get_settings
 from backend.database import get_db_session
-from backend.models import Document
-from backend.schemas import (
-    CorrectionRequest,
-    DashboardDocumentOut,
-    DocumentDetailOut,
-    QueueCounts,
-    ResultOut,
-    ResultsResponse,
-    ResultsSummary,
-)
+from backend.models import Document, PurchaseOrder
+from backend.schemas import ConfirmMatchRequest, CorrectionRequest, DocumentDetailOut, ResultOut, ResultsResponse, ResultsSummary
 from backend.services import confidence as confidence_service
+from backend.services import matching as matching_service
 from backend.services import preprocessing
 from backend.services.field_definitions import all_keys_by_scope, split_by_scope
 
@@ -28,8 +20,6 @@ router = APIRouter(prefix="/api", tags=["results"])
 settings = get_settings()
 
 DISPLAYED_STATUSES = ("complete", "failed")
-IN_PROGRESS_STATUSES = ("uploaded", "queued", "processing", "retrying")
-FOLDER_TIERS = ("auto_approved", "needs_review", "manual_entry")
 
 
 def _doc_header(doc: Document) -> dict:
@@ -97,80 +87,6 @@ async def get_results(threshold: int | None = None, db: Session = Depends(get_db
         total=len(documents),
     )
     return ResultsResponse(threshold=effective_threshold, summary=summary, documents=documents)
-
-
-@router.get("/queue-counts", response_model=QueueCounts)
-async def queue_counts(threshold: int | None = None, db: Session = Depends(get_db_session)) -> QueueCounts:
-    """Powers the sidebar folder badges (Inbox / Auto-Approved / Needs Review / Manual Entry /
-    Error). Computed live from stored statuses + confidence, same threshold-driven tiering as
-    everywhere else, so it stays consistent with the document grid without a second source of
-    truth."""
-    effective_threshold = threshold if threshold is not None else settings.default_auto_approve_threshold
-    counts = {"inbox": 0, "auto_approved": 0, "needs_review": 0, "manual_entry": 0, "error": 0}
-
-    stmt = select(Document.status, Document.confidence_score, Document.serial_hedge_detected)
-    for status, score, hedge in db.execute(stmt).all():
-        if status in IN_PROGRESS_STATUSES:
-            counts["inbox"] += 1
-        elif status == "failed":
-            counts["error"] += 1
-        elif status == "complete":
-            tier = confidence_service.tier_for(score, hedge, effective_threshold, settings.review_band_width)
-            counts[tier] += 1
-
-    return QueueCounts(**counts)
-
-
-@router.get("/documents", response_model=list[DashboardDocumentOut])
-async def list_documents(folder: str = "inbox", threshold: int | None = None, db: Session = Depends(get_db_session)) -> list[DashboardDocumentOut]:
-    """One listing endpoint for every sidebar folder — Inbox shows in-progress documents (with
-    live elapsed time), the tier folders show completed documents bucketed by the current
-    threshold, and Error shows failures. This is what the dashboard grid and the review
-    screen's prev/next queue are both built from.
-    """
-    effective_threshold = threshold if threshold is not None else settings.default_auto_approve_threshold
-    now = datetime.utcnow()
-
-    stmt = select(Document).order_by(Document.created_at.desc())
-    docs = list(db.scalars(stmt))
-
-    out = []
-    for doc in docs:
-        if folder == "inbox":
-            if doc.status not in IN_PROGRESS_STATUSES:
-                continue
-        elif folder == "error":
-            if doc.status != "failed":
-                continue
-        elif folder in FOLDER_TIERS:
-            if doc.status != "complete" or _tier(doc, effective_threshold) != folder:
-                continue
-        else:
-            raise HTTPException(400, f"Unknown folder '{folder}'.")
-
-        elapsed = doc.elapsed_seconds
-        if elapsed is None and doc.started_at is not None:
-            elapsed = round((now - doc.started_at).total_seconds(), 1)
-
-        out.append(
-            DashboardDocumentOut(
-                id=doc.id,
-                filename=doc.filename,
-                model_used=doc.model_used,
-                status=doc.status,
-                vendor_guess=doc.vendor_guess,
-                header=_doc_header(doc),
-                line_items=doc.line_items(),
-                confidence_score=doc.confidence_score,
-                tier=_tier(doc, effective_threshold),
-                serial_hedge_detected=doc.serial_hedge_detected,
-                error_message=doc.error_message,
-                created_at=doc.created_at,
-                started_at=doc.started_at,
-                elapsed_seconds=elapsed,
-            )
-        )
-    return out
 
 
 @router.get("/documents/{document_id}/preview.png")
@@ -257,7 +173,27 @@ async def get_document(document_id: str, threshold: int | None = None, db: Sessi
         serial_hedge_detected=doc.serial_hedge_detected,
         tier=_tier(doc, effective_threshold),
         error_message=doc.error_message,
+        linked_po_number=doc.header_value("lpo_number"),
+        matching_status=doc.matching_status,
+        matching_result=doc.matching_result,
+        idp_used=doc.idp_used,
     )
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+async def delete_document(document_id: str, db: Session = Depends(get_db_session)) -> Response:
+    """Permanently removes a document — original file, extraction results, and matching
+    history. Available regardless of tier (auto-approved/needs review/manual entry) or status,
+    since a reviewer may want to discard a bad upload at any stage.
+    """
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(404, "Document not found.")
+    if not doc.file_deleted and os.path.exists(doc.stored_path):
+        os.remove(doc.stored_path)
+    db.delete(doc)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.patch("/documents/{document_id}", response_model=DocumentDetailOut)
@@ -272,4 +208,88 @@ async def correct_document(document_id: str, body: CorrectionRequest, db: Sessio
         raise HTTPException(404, "Document not found.")
     doc.corrected_fields = _merge_corrections(doc.corrected_fields, body.corrected_fields)
     db.commit()
+    return await get_document(document_id, None, db)
+
+
+@router.post("/documents/{document_id}/match", response_model=DocumentDetailOut)
+async def run_matching(document_id: str, db: Session = Depends(get_db_session)) -> DocumentDetailOut:
+    """Stage 2, on-demand only (never automatic — see services/matching.py module docstring).
+    Matches every line item against the PO linked via the document's lpo_number header field.
+    """
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(404, "Document not found.")
+    if doc.status != "complete":
+        raise HTTPException(400, "Matching requires a completed extraction.")
+
+    po_number = doc.header_value("lpo_number")
+    if not po_number:
+        raise HTTPException(400, "This document has no LPO/PO number extracted — nothing to match against.")
+    po = db.scalars(select(PurchaseOrder).where(PurchaseOrder.po_number == po_number)).first()
+    if po is None:
+        raise HTTPException(404, f"No purchase order found with number '{po_number}'. Create one first.")
+
+    vendor = doc.header_value("vendor_name")
+    provider, model_name, api_key = matching_service.provider_and_key_for(doc.model_used, settings)
+    if not api_key:
+        raise HTTPException(400, f"No API key configured for {provider} — matching needs the same provider as extraction.")
+
+    results = []
+    for item in doc.line_items():
+        raw_description = item.get("item_description", "")
+        match = await matching_service.match_line_item(
+            db, vendor, raw_description, po_number, po.line_items or [], provider, model_name, api_key
+        )
+        results.append(match)
+
+    doc.matching_result = results
+    doc.matching_status = "complete"
+    db.commit()
+    return await get_document(document_id, None, db)
+
+
+@router.post("/documents/{document_id}/match/{line_index}/confirm", response_model=DocumentDetailOut)
+async def confirm_match(document_id: str, line_index: int, body: ConfirmMatchRequest, db: Session = Depends(get_db_session)) -> DocumentDetailOut:
+    """A human picking/confirming a match — the only path that writes to the MatchMapping
+    cache (services/matching.py), so the cache never compounds an unverified guess."""
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(404, "Document not found.")
+
+    po_number = doc.header_value("lpo_number")
+    if not po_number:
+        raise HTTPException(400, "This document has no linked PO number.")
+    po = db.scalars(select(PurchaseOrder).where(PurchaseOrder.po_number == po_number)).first()
+    if po is None:
+        raise HTTPException(404, f"No purchase order found with number '{po_number}'.")
+    po_item = next((i for i in (po.line_items or []) if str(i.get("item_id") or i.get("item_description")) == body.po_item_id), None)
+    if po_item is None:
+        raise HTTPException(404, "That PO line item was not found.")
+
+    line_items = doc.line_items()
+    if not (0 <= line_index < len(line_items)):
+        raise HTTPException(404, "That line item index is out of range.")
+
+    results = list(doc.matching_result or [{} for _ in line_items])
+    while len(results) <= line_index:
+        results.append({})
+    results[line_index] = {
+        "match_status": "confirmed",
+        "matched_po_item_id": body.po_item_id,
+        "matched_po_description": po_item.get("item_description"),
+        "match_confidence": 1.0,
+        "match_candidates": results[line_index].get("match_candidates", []) if line_index < len(results) else [],
+        "match_source": "human",
+    }
+    doc.matching_result = results
+    db.commit()
+
+    matching_service.save_confirmed_match(
+        db,
+        doc.header_value("vendor_name"),
+        line_items[line_index].get("item_description", ""),
+        po_number,
+        body.po_item_id,
+        po_item.get("item_description", ""),
+    )
     return await get_document(document_id, None, db)

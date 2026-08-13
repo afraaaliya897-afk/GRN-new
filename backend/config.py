@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     openai_vision_model: str = "gpt-4o"
     anthropic_vision_model: str = "claude-sonnet-5"
 
+    azure_document_intelligence_endpoint: str = ""
+    azure_document_intelligence_key: str = ""
+
     default_auto_approve_threshold: int = 90
     review_band_width: int = 10
 

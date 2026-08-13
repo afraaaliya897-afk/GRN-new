@@ -12,26 +12,26 @@
 </head>
 <body>
     <div class="app-shell">
-        <header class="app-header">
-            <div class="brand">
+        <aside class="sidebar">
+            <div class="sidebar-brand">
                 <span class="brand-mark">GRN</span>
-                <span class="brand-name">Intelligent Document Processing</span>
+                <div class="brand-text">
+                    <div class="brand-name">GRN Intelligent</div>
+                    <div class="brand-sub">Document Processing</div>
+                </div>
             </div>
-            <ol class="step-indicator">
-                <li class="{{ 'active' if active_step == 1 else ('done' if active_step > 1 else '') }}">
-                    <a href="/"><span class="step-num">1</span> Upload</a>
-                </li>
-                <li class="{{ 'active' if active_step == 2 else ('done' if active_step > 2 else '') }}">
-                    <span class="step-num">2</span> Select Fields
-                </li>
-                <li class="{{ 'active' if active_step == 3 else ('done' if active_step > 3 else '') }}">
-                    <span class="step-num">3</span> Processing &amp; Confidence
-                </li>
-                <li class="{{ 'active' if active_step == 4 else '' }}">
-                    <a href="/results"><span class="step-num">4</span> Results</a>
-                </li>
-            </ol>
-        </header>
+            <nav class="sidebar-nav">
+                <a href="/" class="nav-item {{ 'active' if active_nav == 'dashboard' }}">Dashboard</a>
+                <a href="/upload" class="nav-item {{ 'active' if active_nav == 'upload' }}">New Batch</a>
+                <a href="/purchase-orders" class="nav-item {{ 'active' if active_nav == 'purchase_orders' }}">Purchase Orders</a>
+
+                <div class="nav-section-label">Results</div>
+                <a href="/results?tier=auto_approved" class="nav-subitem {{ 'active' if active_nav == 'results_auto_approved' }}"><span class="nav-dot green"></span>Auto-Approved</a>
+                <a href="/results?tier=needs_review" class="nav-subitem {{ 'active' if active_nav == 'results_needs_review' }}"><span class="nav-dot yellow"></span>Needs Review</a>
+                <a href="/results?tier=manual_entry" class="nav-subitem {{ 'active' if active_nav == 'results_manual_entry' }}"><span class="nav-dot red"></span>Manual Entry</a>
+                <a href="/results" class="nav-subitem {{ 'active' if active_nav == 'results' }}">All Results</a>
+            </nav>
+        </aside>
         <main class="app-main">
             {% block content %}{% endblock %}
         </main>

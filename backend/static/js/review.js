@@ -13,6 +13,7 @@
     const prevBtn = document.getElementById('prevBtn');
     const nextBtn = document.getElementById('nextBtn');
     const cancelBtn = document.getElementById('cancelBtn');
+    const deleteDocBtn = document.getElementById('deleteDocBtn');
     const saveBtn = document.getElementById('saveBtn');
     const saveNextBtn = document.getElementById('saveNextBtn');
     const zoomInBtn = document.getElementById('zoomInBtn');
@@ -65,6 +66,12 @@
     prevBtn.addEventListener('click', () => goTo(prevBtn.dataset.target));
     nextBtn.addEventListener('click', () => goTo(nextBtn.dataset.target));
     cancelBtn.addEventListener('click', () => { window.location.href = '/results'; });
+    deleteDocBtn.addEventListener('click', async () => {
+        if (!confirm('Delete this document permanently? This cannot be undone.')) return;
+        deleteDocBtn.disabled = true;
+        await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
+        window.location.href = '/results';
+    });
 
     function toggleGroup(container, activeBtn, isCorrect) {
         container.querySelectorAll('.correctness-toggle button').forEach((b) => b.classList.remove('selected', 'correct', 'incorrect'));
@@ -102,14 +109,21 @@
         const correctedHeader = (doc.corrected_fields || {}).header || {};
         const headerKeys = doc.requested_fields.filter((k) => k in extractedHeader || k in correctedHeader);
 
+        const headerUncertainMap = {};
+        ((doc.extracted_fields || {}).header_uncertain_fields || []).forEach((u) => {
+            if (u && u.field) headerUncertainMap[u.field] = u.note;
+        });
+
         const headerHtml = headerKeys
             .map((key) => {
                 const original = extractedHeader[key];
                 const current = correctedHeader[key] ?? original ?? '';
+                const note = headerUncertainMap[key];
                 return `
                 <div class="field-edit-row" data-key="${key}">
                     <label>${fieldLabels[key] || key}</label>
                     <input type="text" value="${esc(current)}" data-original="${esc(original)}">
+                    ${note ? `<div class="note">⚠ ${esc(note)}</div>` : ''}
                     <div class="correctness-toggle">
                         <button type="button" class="mark-correct" data-key="${key}">✓ Correct</button>
                         <button type="button" class="mark-incorrect" data-key="${key}">✕ Incorrect</button>
@@ -126,15 +140,17 @@
 
         function itemRowHtml(item, rowIdx) {
             const original = extractedItems[rowIdx] || {};
-            const hedged = original.serial_number_note;
+            const uncertainMap = {};
+            (original.uncertain_fields || []).forEach((u) => { if (u && u.field) uncertainMap[u.field] = u.note; });
             const cells = requestedItemKeys
                 .map((k) => {
                     const val = item[k] ?? '';
                     const origVal = original[k] ?? '';
-                    const showToggle = k === 'serial_number';
+                    const note = uncertainMap[k];
+                    const showToggle = k === 'serial_number' || Boolean(note);
                     return `<td>
                         <input type="text" value="${esc(val)}" data-original="${esc(origVal)}" data-row="${rowIdx}" data-key="${k}">
-                        ${showToggle && hedged ? `<div class="note">⚠ ${hedged}</div>` : ''}
+                        ${note ? `<div class="note">⚠ ${esc(note)}</div>` : ''}
                         ${showToggle ? `<div class="correctness-toggle">
                             <button type="button" class="mark-correct" data-row="${rowIdx}" data-key="${k}">✓</button>
                             <button type="button" class="mark-incorrect" data-row="${rowIdx}" data-key="${k}">✕</button>
@@ -158,6 +174,7 @@
             ${headerHtml || '<p class="helper-text">No document-level fields were extracted.</p>'}
             <label class="section-label" style="margin-top:16px;">Line items</label>
             ${itemsTableHtml}
+            <div id="matchingSection"></div>
         `;
 
         formBody.querySelectorAll('.field-edit-row .mark-correct, .field-edit-row .mark-incorrect').forEach((btn) => {
@@ -202,12 +219,110 @@
                 tr.querySelector('.removeRowBtn').addEventListener('click', () => tr.remove());
             });
         }
+
+        renderMatchingSection(doc);
+    }
+
+    let allPOsCache = null;
+    async function loadAllPOs() {
+        if (!allPOsCache) allPOsCache = await fetch('/api/purchase-orders').then((r) => r.json());
+        return allPOsCache;
+    }
+
+    async function runMatching() {
+        const btn = document.getElementById('runMatchBtn') || document.getElementById('reRunMatchBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Matching…'; }
+        await fetch(`/api/documents/${docId}/match`, { method: 'POST' });
+        await loadDoc();
+    }
+
+    async function renderMatchingSection(doc) {
+        const section = document.getElementById('matchingSection');
+        if (!section) return;
+        const poNumber = doc.linked_po_number;
+
+        if (!poNumber) {
+            section.innerHTML = `
+                <label class="section-label" style="margin-top:20px;">PO Item Matching</label>
+                <p class="helper-text">No LPO/PO number was extracted from this document — matching is unavailable.</p>`;
+            return;
+        }
+
+        const pos = await loadAllPOs();
+        const po = pos.find((p) => p.po_number === poNumber);
+        if (!po) {
+            section.innerHTML = `
+                <label class="section-label" style="margin-top:20px;">PO Item Matching</label>
+                <p class="helper-text">No purchase order found with number "${esc(poNumber)}". <a href="/purchase-orders">Create one</a> to enable matching.</p>`;
+            return;
+        }
+
+        if (doc.matching_status !== 'complete') {
+            section.innerHTML = `
+                <label class="section-label" style="margin-top:20px;">PO Item Matching</label>
+                <p class="helper-text">Linked to PO ${esc(poNumber)} (${esc(po.vendor)}, ${(po.line_items || []).length} line items).</p>
+                <button type="button" class="btn btn-secondary" id="runMatchBtn" style="font-size:12px; padding:6px 12px;">Run Matching</button>`;
+            document.getElementById('runMatchBtn').addEventListener('click', runMatching);
+            return;
+        }
+
+        const items = (doc.corrected_fields || {}).line_items || (doc.extracted_fields || {}).line_items || [];
+        const results = doc.matching_result || [];
+        const rows = items
+            .map((item, idx) => {
+                const r = results[idx] || {};
+                const options = (po.line_items || [])
+                    .map((pi) => {
+                        const pid = String(pi.item_id || pi.item_description);
+                        const selected = pid === r.matched_po_item_id ? 'selected' : '';
+                        return `<option value="${esc(pid)}" ${selected}>${esc(pi.item_description)}</option>`;
+                    })
+                    .join('');
+                const statusBadge =
+                    r.match_status === 'confirmed'
+                        ? '<span class="badge auto_approved">Confirmed</span>'
+                        : r.match_status === 'matched'
+                          ? `<span class="badge needs_review">Matched · ${Math.round((r.match_confidence || 0) * 100)}%</span>`
+                          : '<span class="badge manual_entry">Unmatched</span>';
+                return `<tr>
+                    <td>${esc(item.item_description)}</td>
+                    <td><select class="matchSelect" data-idx="${idx}"><option value="">— none —</option>${options}</select></td>
+                    <td>${statusBadge}</td>
+                    <td><button type="button" class="btn btn-secondary confirmMatchBtn" data-idx="${idx}" style="font-size:12px; padding:6px 10px;">Confirm</button></td>
+                </tr>`;
+            })
+            .join('');
+
+        section.innerHTML = `
+            <label class="section-label" style="margin-top:20px;">PO Item Matching — ${esc(poNumber)}</label>
+            <table class="line-items-table">
+                <thead><tr><th>Delivered Item</th><th>Matched PO Item</th><th>Status</th><th></th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+            <button type="button" class="btn btn-secondary" id="reRunMatchBtn" style="margin-top:10px; font-size:12px; padding:6px 12px;">↻ Re-run Matching</button>`;
+
+        document.getElementById('reRunMatchBtn').addEventListener('click', runMatching);
+        section.querySelectorAll('.confirmMatchBtn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const idx = btn.dataset.idx;
+                const select = section.querySelector(`.matchSelect[data-idx="${idx}"]`);
+                if (!select.value) return;
+                btn.disabled = true;
+                await fetch(`/api/documents/${docId}/match/${idx}/confirm`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ po_item_id: select.value }),
+                });
+                await loadDoc();
+            });
+        });
     }
 
     function render(doc) {
         currentDoc = doc;
         reviewFilename.textContent = doc.filename;
-        reviewSubtitle.textContent = `${doc.model_used}${doc.status === 'complete' ? ' · ' + fmtConfidence(doc.confidence_score) : ''}`;
+        const idpBadge = doc.idp_used ? ' · IDP: On' : '';
+        reviewSubtitle.textContent = `${doc.model_used}${doc.status === 'complete' ? ' · ' + fmtConfidence(doc.confidence_score) : ''}${idpBadge}`;
         previewImage.src = `/api/documents/${docId}/preview.png?t=${Date.now()}`;
 
         if (IN_PROGRESS.includes(doc.status)) {

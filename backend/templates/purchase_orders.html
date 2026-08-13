@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Purchase Orders{% endblock %}
+{% block content %}
+<div class="page-heading-row">
+    <div>
+        <h1>Purchase Orders</h1>
+        <p class="subtitle" style="margin:4px 0 0;">Reference data GRN line items are matched against.</p>
+    </div>
+    <button class="btn btn-primary" id="newPoBtn">+ New PO</button>
+</div>
+
+<div id="poTableWrap"></div>
+
+<div class="modal-overlay" id="newPoModal" style="display:none;">
+    <div class="modal">
+        <div class="modal-header">
+            <h2 style="margin:0;">Create Purchase Order</h2>
+            <button class="modal-close" id="newPoClose">✕</button>
+        </div>
+        <div class="form-row">
+            <label>PO Number</label>
+            <input type="text" id="poNumberInput">
+        </div>
+        <div class="form-row">
+            <label>Vendor</label>
+            <input type="text" id="poVendorInput">
+        </div>
+        <div class="form-row">
+            <label>Date</label>
+            <input type="date" id="poDateInput">
+        </div>
+        <div class="actions-row">
+            <button class="btn btn-secondary" id="newPoCancel">Cancel</button>
+            <button class="btn btn-primary" id="newPoCreate">Create</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/purchase_orders.js"></script>
+{% endblock %}

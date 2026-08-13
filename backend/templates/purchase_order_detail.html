@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Purchase Order{% endblock %}
+{% block content %}
+<a href="/purchase-orders" class="btn btn-secondary btn-icon" style="margin-bottom:16px; display:inline-flex;">← Back to Purchase Orders</a>
+
+<div class="card" style="margin-bottom:20px;">
+    <div class="page-heading-row" style="margin-bottom:0;">
+        <div>
+            <div class="helper-text" style="margin:0;">PO Number</div>
+            <h1 id="poNumberHeading" style="margin-top:2px;"></h1>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+            <span class="status-pill" id="poStatusPill"></span>
+            <button type="button" class="icon-delete-btn" id="deletePoBtn" title="Delete purchase order">🗑</button>
+        </div>
+    </div>
+    <div style="display:flex; gap:32px; margin-top:14px; font-size:14px;">
+        <div><span class="helper-text">Vendor: </span><strong id="poVendorText"></strong></div>
+        <div><span class="helper-text">Date: </span><strong id="poDateText"></strong></div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Line Items</h2>
+    <div id="lineItemsWrap"></div>
+    <div class="actions-row" style="margin-top:16px; justify-content:flex-start;">
+        <button class="btn btn-secondary" id="addLineBtn">+ Add Line</button>
+        <button class="btn btn-primary" id="saveLinesBtn">Save Line Items</button>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/purchase_order_detail.js"></script>
+{% endblock %}

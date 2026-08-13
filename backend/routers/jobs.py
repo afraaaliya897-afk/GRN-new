@@ -49,6 +49,7 @@ async def start_extraction(
         doc.requested_fields = body.fields
         doc.model_used = body.model
         doc.threshold_at_submit = body.threshold
+        doc.idp_used = body.idp
         doc.status = "queued"
         document_ids.append(doc.id)
     db.commit()

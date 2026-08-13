@@ -5,6 +5,8 @@
     const lineItemFieldGrid = document.getElementById('lineItemFieldGrid');
     const thresholdSlider = document.getElementById('thresholdSlider');
     const thresholdValue = document.getElementById('thresholdValue');
+    const idpRow = document.getElementById('idpRow');
+    const idpToggle = document.getElementById('idpToggle');
     const extractBtn = document.getElementById('extractBtn');
     const errorText = document.getElementById('errorText');
 
@@ -41,6 +43,10 @@
 
         thresholdSlider.value = settings.default_auto_approve_threshold;
         thresholdValue.textContent = `${settings.default_auto_approve_threshold}%`;
+
+        if (settings.idp_available) {
+            idpRow.style.display = 'block';
+        }
     }
 
     thresholdSlider.addEventListener('input', () => {
@@ -56,6 +62,7 @@
         }
         const model = document.querySelector('input[name="model"]:checked').value;
         const threshold = Number(thresholdSlider.value);
+        const idp = idpToggle.checked;
 
         extractBtn.disabled = true;
         extractBtn.textContent = 'Starting…';
@@ -64,7 +71,7 @@
             const res = await fetch('/api/extract', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ batch_id: batchId, fields: selectedFields, model, threshold }),
+                body: JSON.stringify({ batch_id: batchId, fields: selectedFields, model, threshold, idp }),
             });
             if (!res.ok) {
                 const detail = await res.json().catch(() => ({}));

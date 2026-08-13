@@ -5,9 +5,17 @@
     const tableWrap = document.getElementById('tableWrap');
     const exportBtn = document.getElementById('exportBtn');
     const searchInput = document.getElementById('searchInput');
+    const resultsHeading = document.getElementById('resultsHeading');
 
     const TIER_LABELS = { auto_approved: 'Auto-Approved', needs_review: 'Needs Review', manual_entry: 'Manual Entry' };
     const CARD_CLASS = { auto_approved: 'green', needs_review: 'yellow', manual_entry: 'red' };
+
+    // Pre-filter from a sidebar link like /results?tier=needs_review — same page/endpoint as
+    // "all results", just scoped client-side so there's no separate route/template per tier.
+    const tierFilter = new URLSearchParams(window.location.search).get('tier');
+    resultsHeading.innerHTML = tierFilter
+        ? `${TIER_LABELS[tierFilter] || tierFilter} <a href="/results" class="clear-filter-link">(clear filter)</a>`
+        : 'All Results';
 
     let allDocuments = [];
     let debounceTimer = null;
@@ -43,10 +51,15 @@
 
     function renderTable() {
         const query = searchInput.value.trim().toLowerCase();
-        const documents = allDocuments.filter((d) => matchesSearch(d, query));
+        const documents = allDocuments
+            .filter((d) => !tierFilter || d.tier === tierFilter)
+            .filter((d) => matchesSearch(d, query));
 
         if (documents.length === 0) {
-            tableWrap.innerHTML = `<div class="empty-state">No processed documents yet. <a href="/">Upload some GRNs</a> to get started.</div>`;
+            const emptyMsg = tierFilter
+                ? `No documents in ${(TIER_LABELS[tierFilter] || tierFilter).toLowerCase()} right now.`
+                : `No processed documents yet. <a href="/upload">Upload some GRNs</a> to get started.`;
+            tableWrap.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
             return;
         }
         const rows = documents
@@ -65,17 +78,27 @@
                     <td>${h.do_date || '—'}</td>
                     <td>${serials || (items.length ? `${items.length} item(s)` : '—')}</td>
                     <td>${badge}</td>
+                    <td><button type="button" class="icon-delete-btn deleteDocBtn" data-id="${doc.id}" title="Delete document">🗑</button></td>
                 </tr>`;
             })
             .join('');
         tableWrap.innerHTML = `
             <table class="results-table">
-                <thead><tr><th>Document</th><th>Vendor</th><th>DO Number</th><th>Date</th><th>Serial No.</th><th>Confidence</th></tr></thead>
+                <thead><tr><th>Document</th><th>Vendor</th><th>DO Number</th><th>Date</th><th>Serial No.</th><th>Confidence</th><th></th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>`;
 
         tableWrap.querySelectorAll('tbody tr').forEach((tr) => {
             tr.addEventListener('click', () => { window.location.href = `/review/${tr.dataset.id}?threshold=${thresholdSlider.value}`; });
+        });
+        tableWrap.querySelectorAll('.deleteDocBtn').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (!confirm('Delete this document permanently? This cannot be undone.')) return;
+                btn.disabled = true;
+                await fetch(`/api/documents/${btn.dataset.id}`, { method: 'DELETE' });
+                await loadResults();
+            });
         });
     }
 

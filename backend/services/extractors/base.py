@@ -22,6 +22,7 @@ from PIL import Image
 class ExtractionResult:
     header: dict[str, Any] = field(default_factory=dict)  # requested header field key -> value or None
     line_items: list[dict[str, Any]] = field(default_factory=list)  # one dict per row, requested line-item keys
+    header_uncertain_fields: list[dict[str, Any]] = field(default_factory=list)  # [{field, note}, ...]
     raw_text: str = ""  # full transcription of the document, used by confidence.py
     input_tokens: int = 0
     output_tokens: int = 0
@@ -34,22 +35,46 @@ def _field_properties(keys: list[str]) -> dict:
     }
 
 
+def _uncertain_fields_property(scope_description: str) -> dict:
+    """Ambiguity-hedge slot for a scope (document header, or one line item): the model writes
+    uncertainty HERE rather than silently guessing inside a field's own value, which is what
+    confidence.py's hedge override reads to force Manual Entry. Applies to every field, not
+    just serial numbers — any handwritten value can be genuinely ambiguous, though a wrong
+    serial number is usually the highest-stakes mistake on this document (see the prompt).
+    """
+    return {
+        "type": "array",
+        "description": (
+            f"Fields on {scope_description} where a handwritten character could plausibly be read "
+            "more than one way. Leave empty only when every requested field on this scope is "
+            "unmistakable — do not flag printed/typed text you're confident about."
+        ),
+        "items": {
+            "type": "object",
+            "properties": {
+                "field": {"type": "string", "description": "The field key this note is about."},
+                "note": {
+                    "type": "string",
+                    "description": (
+                        "Name the specific character position and every plausible reading, e.g. "
+                        "'position 3 could be 1 or 7; position 6 could be 4 or H'. Handwritten "
+                        "alphanumerics are routinely confused: 1/7/I/l, 0/O, 4/A, 8/B/3, 5/S, 6/G, 2/Z."
+                    ),
+                },
+            },
+            "required": ["field", "note"],
+            "additionalProperties": False,
+        },
+    }
+
+
 def build_extraction_tool_schema(header_fields: list[str], line_item_fields: list[str]) -> dict:
     """One shared JSON schema for the forced tool call, used by both providers so their
     outputs are directly comparable field-for-field.
     """
     line_item_properties = _field_properties(line_item_fields)
-    if "serial_number" in line_item_fields:
-        # A dedicated hedge slot for serial numbers specifically (spec section 4): the model
-        # writes uncertainty HERE rather than silently guessing inside `serial_number` itself,
-        # which is what confidence.py's hedge override reads to force Manual Entry.
-        line_item_properties["serial_number_note"] = {
-            "type": ["string", "null"],
-            "description": (
-                "REQUIRED whenever serial_number is uncertain, illegible, or a guess — e.g. "
-                "'handwriting unclear, could be 8 or 3'. Leave null only when fully legible."
-            ),
-        }
+    if line_item_fields:
+        line_item_properties["uncertain_fields"] = _uncertain_fields_property("this line item")
 
     properties: dict = {
         "raw_text_transcription": {
@@ -67,6 +92,7 @@ def build_extraction_tool_schema(header_fields: list[str], line_item_fields: lis
             "additionalProperties": False,
         }
         required.append("header")
+        properties["header_uncertain_fields"] = _uncertain_fields_property("the document header")
 
     if line_item_fields:
         properties["line_items"] = {
@@ -78,7 +104,7 @@ def build_extraction_tool_schema(header_fields: list[str], line_item_fields: lis
             "items": {
                 "type": "object",
                 "properties": line_item_properties,
-                "required": line_item_fields,  # serial_number_note is deliberately optional, not required
+                "required": line_item_fields,  # uncertain_fields is deliberately optional, not required
                 "additionalProperties": False,
             },
         }
@@ -98,8 +124,16 @@ def build_extraction_tool_schema(header_fields: list[str], line_item_fields: lis
 
 EXTRACTION_PROMPT_TEMPLATE = """You are reading a scanned Goods Receipt Note / delivery note image for a construction \
 company. The document may have printed vendor letterhead (sometimes Arabic + English), a \
-delivery/DO/LPO number, a date, buyer details, and a table of items — read handwriting \
-(especially serial numbers) character by character.
+delivery/DO/LPO number, a date, buyer details, and a table of items.
+
+Any handwritten field can be genuinely ambiguous, not only serial numbers — though a wrong \
+serial number is usually the highest-stakes mistake on this document. Read every handwritten \
+value character by character, out loud in your reasoning. Handwriting routinely makes these \
+pairs ambiguous: 1/7/I/l, 0/O, 4/A, 8/B/3, 5/S, 6/G, 2/Z. Do NOT silently pick the reading that \
+"looks plausible" — if a character could honestly go either way, that is exactly what \
+uncertain_fields exists for (header_uncertain_fields for header-level fields, uncertain_fields \
+on the line item itself for table fields). A wrong value reported with full confidence is worse \
+than an honest "could be X or Y".
 
 {header_instruction}
 {line_item_instruction}
